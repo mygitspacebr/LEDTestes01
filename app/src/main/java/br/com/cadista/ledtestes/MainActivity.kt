@@ -62,6 +62,10 @@ class MainActivity : Activity() {
     private lateinit var logView: TextView
     private lateinit var scanButton: Button
     private lateinit var disconnectButton: Button
+    private lateinit var effectIdView: TextView
+    private lateinit var favoritesView: TextView
+    private var currentEffectId = 1
+    private val favoriteEffects = sortedSetOf<Int>()
 
     private val adapter: BluetoothAdapter?
         get() = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -196,8 +200,14 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("ledtestes", Context.MODE_PRIVATE)
+        currentEffectId = prefs.getInt("currentEffectId", 1)
+        favoriteEffects.addAll(
+            prefs.getString("favoriteEffects", "")!!
+                .split(",").mapNotNull { it.trim().toIntOrNull() }
+        )
         buildUi()
-        log("LED Testes v0.2 — teste de conexão MR Star.")
+        log("LED Testes v0.3 — mapeamento dos efeitos internos.")
         log("Feche o MR Star antes de conectar, pois a fita aceita uma conexão por vez.")
         ensurePermissions()
     }
@@ -331,6 +341,49 @@ class MainActivity : Activity() {
                 setOnClickListener { sendEffect(effectId) }
             }, weighted())
         }
+
+        root.addView(sectionTitle("Mapear efeitos (um por um)"))
+        effectIdView = TextView(this).apply {
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(27, 94, 32))
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        root.addView(effectIdView, matchWrap())
+        val navRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        navRow.addView(Button(this).apply {
+            text = "−10"
+            setOnClickListener { stepEffect(-10) }
+        }, weighted())
+        navRow.addView(Button(this).apply {
+            text = "◀ Anterior"
+            setOnClickListener { stepEffect(-1) }
+        }, weighted())
+        navRow.addView(Button(this).apply {
+            text = "Próximo ▶"
+            setOnClickListener { stepEffect(1) }
+        }, weighted())
+        navRow.addView(Button(this).apply {
+            text = "+10"
+            setOnClickListener { stepEffect(10) }
+        }, weighted())
+        root.addView(navRow, matchWrap(bottom = 4))
+        val favRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        favRow.addView(Button(this).apply {
+            text = "Repetir este efeito"
+            setOnClickListener { applyEffect(currentEffectId) }
+        }, weighted())
+        favRow.addView(Button(this).apply {
+            text = "★ Favorito"
+            setOnClickListener { toggleFavorite() }
+        }, weighted())
+        root.addView(favRow, matchWrap(bottom = 4))
+        favoritesView = TextView(this).apply {
+            textSize = 15f
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        root.addView(favoritesView, matchWrap())
+        updateEffectExplorer()
 
         root.addView(sliderLabel("Velocidade do efeito"))
         root.addView(SeekBar(this).apply {
@@ -530,6 +583,51 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun stepEffect(delta: Int) {
+        applyEffect((currentEffectId + delta).coerceIn(0, 255))
+    }
+
+    private fun applyEffect(id: Int) {
+        currentEffectId = id
+        saveExplorerState()
+        updateEffectExplorer()
+        sendEffect(id)
+    }
+
+    private fun toggleFavorite() {
+        if (favoriteEffects.contains(currentEffectId)) {
+            favoriteEffects.remove(currentEffectId)
+            log("Efeito $currentEffectId removido dos favoritos.")
+        } else {
+            favoriteEffects.add(currentEffectId)
+            log("★ Efeito $currentEffectId marcado como favorito.")
+        }
+        saveExplorerState()
+        updateEffectExplorer()
+    }
+
+    private fun saveExplorerState() {
+        getSharedPreferences("ledtestes", Context.MODE_PRIVATE).edit()
+            .putInt("currentEffectId", currentEffectId)
+            .putString("favoriteEffects", favoriteEffects.joinToString(","))
+            .apply()
+    }
+
+    private fun updateEffectExplorer() {
+        if (::effectIdView.isInitialized) {
+            val star = if (favoriteEffects.contains(currentEffectId)) " ★" else ""
+            effectIdView.text =
+                "Efeito $currentEffectId  (0x${currentEffectId.toString(16).uppercase(Locale.US)})$star"
+        }
+        if (::favoritesView.isInitialized) {
+            favoritesView.text = if (favoriteEffects.isEmpty()) {
+                "Favoritos: nenhum ainda. Percorra com Anterior/Próximo e marque os que gostar."
+            } else {
+                "Favoritos: " + favoriteEffects.joinToString(", ")
+            }
+        }
+    }
+
     private fun sendPower(on: Boolean) {
         sendFrame(byteArrayOf(0xBC.toByte(), 0x01, 0x01, if (on) 0x01 else 0x00, 0x55), if (on) "Ligar" else "Desligar")
     }
@@ -688,7 +786,7 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "Registro do LED Testes")
-            putExtra(Intent.EXTRA_TEXT, logView.text.toString())
+            putExtra(Intent.EXTRA_TEXT, "Favoritos: " + favoriteEffects.joinToString(", ") + "\n\n" + logView.text.toString())
         }
         startActivity(Intent.createChooser(intent, "Compartilhar registro"))
     }
