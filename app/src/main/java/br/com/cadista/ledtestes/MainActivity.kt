@@ -207,7 +207,7 @@ class MainActivity : Activity() {
                 .split(",").mapNotNull { it.trim().toIntOrNull() }
         )
         buildUi()
-        log("LED Testes v0.3 — mapeamento dos efeitos internos.")
+        log("LED Testes v0.4 — fita de 66 LEDs; mapeamento dos efeitos internos.")
         log("Feche o MR Star antes de conectar, pois a fita aceita uma conexão por vez.")
         ensurePermissions()
     }
@@ -405,8 +405,8 @@ class MainActivity : Activity() {
         }, matchWrap(bottom = 8))
 
         root.addView(Button(this).apply {
-            text = "Definir quantidade: 100 LEDs"
-            setOnClickListener { sendLedCount(100) }
+            text = "Definir quantidade: 66 LEDs"
+            setOnClickListener { sendLedCount(66) }
         }, matchWrap(bottom = 14))
 
         root.addView(sectionTitle("Registro"))
