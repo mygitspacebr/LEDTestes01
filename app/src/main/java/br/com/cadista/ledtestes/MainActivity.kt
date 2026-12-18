@@ -54,6 +54,8 @@ class MainActivity : Activity() {
     private var gatt: BluetoothGatt? = null
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
     private var connectedName: String? = null
+    private var servicesDiscovered = false
+    private var discoverAttempts = 0
 
     private lateinit var statusView: TextView
     private lateinit var devicesLayout: LinearLayout
@@ -95,13 +97,15 @@ class MainActivity : Activity() {
                         log("Conectado (status $status). Procurando serviços…")
                         setStatus("Conectado a ${connectedName ?: "fita"}. Procurando serviços…")
                         disconnectButton.isEnabled = true
-                        gatt.requestMtu(247)
-                        handler.postDelayed({ gatt.discoverServices() }, 350)
+                        servicesDiscovered = false
+                        discoverAttempts = 0
+                        discoverServicesWithRetry(gatt)
                     }
                     BluetoothProfile.STATE_DISCONNECTED -> {
                         log("Desconectado (status $status).")
                         setStatus("Desconectado.")
                         writeCharacteristic = null
+                        servicesDiscovered = false
                         writing = false
                         writeQueue.clear()
                         disconnectButton.isEnabled = false
@@ -116,6 +120,7 @@ class MainActivity : Activity() {
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             runOnUiThread {
+                servicesDiscovered = true
                 log("Serviços descobertos (status $status):")
                 var fallback: BluetoothGattCharacteristic? = null
                 for (service in gatt.services) {
@@ -192,7 +197,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
-        log("LED Testes v0.1 — teste de conexão MR Star.")
+        log("LED Testes v0.2 — teste de conexão MR Star.")
         log("Feche o MR Star antes de conectar, pois a fita aceita uma conexão por vez.")
         ensurePermissions()
     }
@@ -454,6 +459,29 @@ class MainActivity : Activity() {
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 setOnClickListener { connect(item) }
             }, matchWrap(bottom = 6))
+        }
+    }
+
+    private fun discoverServicesWithRetry(gatt: BluetoothGatt) {
+        if (servicesDiscovered || this.gatt !== gatt) return
+        discoverAttempts++
+        val started = try {
+            gatt.discoverServices()
+        } catch (e: SecurityException) {
+            log("Permissão negada ao procurar serviços: ${e.message}")
+            false
+        }
+        log("Procurando serviços (tentativa $discoverAttempts, início aceito: $started)…")
+        if (discoverAttempts < 4) {
+            handler.postDelayed({ discoverServicesWithRetry(gatt) }, 3_000)
+        } else {
+            handler.postDelayed({
+                if (!servicesDiscovered && this.gatt === gatt) {
+                    setStatus("Conectado, mas a fita não respondeu à procura de serviços.")
+                    log("A fita não respondeu à procura de serviços após $discoverAttempts tentativas.")
+                    log("Desligue e ligue a fita da tomada/USB, feche o MR Star e tente de novo.")
+                }
+            }, 3_000)
         }
     }
 
